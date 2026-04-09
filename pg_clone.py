@@ -25,9 +25,11 @@ def main():
         print(f"Error: clone directory {clone_dir} already exists and is not empty", file=sys.stderr)
         sys.exit(1)
 
+    # create directory for clone
     logger.info(f"Creating clone directory: {clone_dir}")
     os.makedirs(clone_dir, exist_ok=True)
 
+    # make sure data directory cannot be started before we finish properly
     logger.info(f"FILE: write {(clone_dir / 'backup_label')}")
     (clone_dir / "backup_label").write_text("""pg_clone.sh is not finished!
 Removing this file and starting PG
@@ -45,23 +47,33 @@ enough WAL to make things consistent.
     conn.autocommit = True
 
     try:
+        # create replication slot so that we can later pull all the required WAL
+        # (will be cleaned up on error or clean exit by the finally statement below)
         with conn.cursor() as cur:
             logger.info("DB: SELECT pg_create_physical_replication_slot('pg_clone', TRUE)")
             cur.execute("SELECT pg_create_physical_replication_slot('pg_clone', TRUE)")
             cur.fetchone()
 
+            # start backup
             logger.info("DB: SELECT pg_backup_start('pg_clone', TRUE)")
             cur.execute("SELECT pg_backup_start('pg_clone', TRUE)")
             start_lsn = cur.fetchone()[0]
             print(start_lsn)
 
+        # do the reflink copy
+        # NOTE: shutil.copytree in Python 3.14+ will use optimizations like copy_file_range(2) for
+        # local file copies when copy_function=shutil.copy2 is used.
+        # See https://docs.python.org/3/library/shutil.html#platform-dependent-efficient-copy-operations
         logger.info(f"Copying {original_dir} to {clone_dir}")
         shutil.copytree(original_dir, clone_dir, copy_function=shutil.copy2, dirs_exist_ok=True)
 
-        standby_signal = Path(clone_dir) / "standby.signal"
+        # make sure the clone is started in standby mode
+        standby_signal = clone_dir / "standby.signal"
         logger.info(f"FILE: touch {standby_signal}")
         standby_signal.touch()
 
+        # stop backup, saving return values for later use
+        # the return values are lsn, labelfile, spcmapfile
         with conn.cursor() as cur:
             logger.info("DB: SELECT * FROM pg_backup_stop(FALSE)")
             cur.execute("SELECT * FROM pg_backup_stop(FALSE)")
@@ -71,24 +83,29 @@ enough WAL to make things consistent.
             spcmapfile = result[2]
             print(end_lsn)
 
+        # create backup_label file
         logger.info(f"FILE: write {(clone_dir / 'backup_label')}")
         (clone_dir / "backup_label").write_text(labelfile)
 
+        # create tablespace_map file
         tablespace_map_path = clone_dir / "tablespace_map"
         if spcmapfile is not None:
             logger.info(f"FILE: write {tablespace_map_path}")
             tablespace_map_path.write_bytes(spcmapfile.encode() if isinstance(spcmapfile, str) else spcmapfile)
 
+        # get the WAL file name matching the backup end LSN, ensuring the latter is properly quoted
         with conn.cursor() as cur:
             logger.info(f"DB: SELECT pg_walfile_name({end_lsn!r})")
             cur.execute("SELECT pg_walfile_name(%s)", (end_lsn,))
             end_walfile = cur.fetchone()[0]
             print(end_walfile)
 
+            # advance slot to start of backup (otherwise we get all the WAL produced before pg_backup_start was called)
             logger.info(f"DB: SELECT pg_replication_slot_advance('pg_clone', {start_lsn!r})")
             cur.execute("SELECT pg_replication_slot_advance('pg_clone', %s)", (start_lsn,))
             cur.fetchone()
 
+        # clean out pg_wal so pg_receivewal encounters no conflicts
         pg_wal_path = clone_dir / "pg_wal"
         if pg_wal_path.exists():
             logger.info(f"FILE: delete {pg_wal_path}")
@@ -96,6 +113,7 @@ enough WAL to make things consistent.
         logger.info(f"FILE: mkdir {pg_wal_path}")
         pg_wal_path.mkdir()
 
+        # pull all the WAL that we need, should end automatically when we reach backup end LSN
         logger.info(f"Running pg_receivewal to stream WAL to {pg_wal_path}")
         result = subprocess.run(
             [
@@ -114,18 +132,21 @@ enough WAL to make things consistent.
             print(f"pg_receivewal failed: {result.stderr}", file=sys.stderr)
             sys.exit(1)
 
+        # rename the WAL file containing the backup stop and SWITCH WAL record, as pg_receivewal would have kept them as ".partial" files.
         partial_wal = pg_wal_path / f"{end_walfile}.partial"
         if partial_wal.exists():
             final_wal = pg_wal_path / end_walfile
             logger.info(f"FILE: rename {partial_wal} -> {final_wal}")
             partial_wal.rename(final_wal)
 
-        postmaster_pid = Path(clone_dir) / "postmaster.pid"
+        # remove postmaster.pid file that was cloned, we are safe to run on our own now.
+        postmaster_pid = clone_dir / "postmaster.pid"
         if postmaster_pid.exists():
             logger.info(f"FILE: delete {postmaster_pid}")
             postmaster_pid.unlink()
 
     finally:
+        # drop slot later
         with conn.cursor() as cur:
             logger.info("DB: SELECT pg_drop_replication_slot('pg_clone')")
             cur.execute("SELECT pg_drop_replication_slot('pg_clone')")
