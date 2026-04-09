@@ -46,6 +46,13 @@ def main():
         print(f"Error: clone directory {clone_dir} already exists and is not empty", file=sys.stderr)
         sys.exit(1)
 
+    # test if the original_dir and clone_dir are on the same device,
+    # otherwise reflink cloning will definitely not work.
+    # we can check clone_dir's parent (as clone_dir does not exist yet).
+    if os.stat(original_dir).st_dev != os.stat(clone_dir.parent).st_dev:
+        print(f"Error: {original_dir} and {clone_dir} must be on the same filesystem", file=sys.stderr)
+        sys.exit(1)
+
     # create directory for clone
     logger.info(f"Creating clone directory: {clone_dir}")
     os.makedirs(clone_dir, exist_ok=True)
