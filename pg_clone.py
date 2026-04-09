@@ -10,6 +10,13 @@ import psycopg
 from psycopg import connect
 from psycopg.rows import namedtuple_row
 
+INCOMPLETE_BACKUP_LABEL = """pg_clone.py is not finished!
+Removing this file and starting PG
+will implicitly accept data corruption,
+as the recovery will not run through
+enough WAL to make things consistent.
+"""
+
 logging.basicConfig(level=logging.DEBUG, format='%(message)s')
 logger = logging.getLogger(__name__)
 
@@ -32,12 +39,7 @@ def main():
 
     # make sure data directory cannot be started before we finish properly
     logger.info(f"FILE: write {(clone_dir / 'backup_label')}")
-    (clone_dir / "backup_label").write_text("""pg_clone.sh is not finished!
-Removing this file and starting PG
-will implicitly accept data corruption,
-as the recovery will not run through
-enough WAL to make things consistent.
-""")
+    (clone_dir / "backup_label").write_text(INCOMPLETE_BACKUP_LABEL)
 
     # open a connection to the original database, we'll use this to create a
     # replication slot, and start and stop the backup, and drop the slot later.
