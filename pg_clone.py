@@ -39,7 +39,8 @@ as the recovery will not run through
 enough WAL to make things consistent.
 """)
 
-    # open a connection to the original database, we'll use this to create a replication slot, and start and stop the backup, and drop the replication slot later.
+    # open a connection to the original database, we'll use this to create a
+    # replication slot, and start and stop the backup, and drop the slot later.
     try:
         conn = connect("dbname=postgres")
     except psycopg.OperationalError as e:
@@ -134,7 +135,9 @@ enough WAL to make things consistent.
             print(f"pg_receivewal failed: {result.stderr}", file=sys.stderr)
             sys.exit(1)
 
-        # rename the WAL file containing the backup stop and SWITCH WAL record, as pg_receivewal keeps it as a ".partial" files, even though pg_backup_stop() switches to a new file.
+        # rename the WAL file containing the backup stop and SWITCH WAL record,
+        # as pg_receivewal keeps it as a ".partial" file, even though
+        # pg_backup_stop() switches to a new file.
         partial_wal = pg_wal_path / f"{end_walfile}.partial"
         if partial_wal.exists():
             final_wal = pg_wal_path / end_walfile
