@@ -63,8 +63,9 @@ def main():
 
     # open a connection to the original database, we'll use this to create a
     # replication slot, and start and stop the backup, and drop the slot later.
+    conn_str = get_db_connection_string(original_dir)
     try:
-        conn = connect(get_db_connection_string(original_dir))
+        conn = connect(conn_str)
     except psycopg.OperationalError as e:
         print(f"Error: could not connect to database: {e}", file=sys.stderr)
         sys.exit(1)
@@ -144,6 +145,7 @@ def main():
             [
                 "/usr/pgsql-18/bin/pg_receivewal",
                 "-v",
+                "-d", conn_str,
                 "-D", str(pg_wal_path) + "/",
                 "-S", "pg_clone",
                 "-E", str(end_lsn),
