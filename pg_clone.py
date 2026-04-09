@@ -6,6 +6,19 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# to ensure that we are actually connecting to the right database,
+# get socket dir and port from the postmaster.pid file in original_dir
+def get_db_connection_string(data_dir):
+    postmaster_pid = data_dir / "postmaster.pid"
+    if not postmaster_pid.exists():
+        raise ValueError(f"No postmaster.pid found in {data_dir}")
+    lines = postmaster_pid.read_text().strip().splitlines()
+    if len(lines) < 5:
+        raise ValueError(f"Invalid postmaster.pid in {data_dir}")
+    port = lines[3].strip()
+    socket_dir = lines[4].strip()
+    return f"host={socket_dir} port={port} dbname=postgres"
+
 import psycopg
 from psycopg import connect
 from psycopg.rows import namedtuple_row
@@ -44,7 +57,7 @@ def main():
     # open a connection to the original database, we'll use this to create a
     # replication slot, and start and stop the backup, and drop the slot later.
     try:
-        conn = connect("dbname=postgres")
+        conn = connect(get_db_connection_string(original_dir))
     except psycopg.OperationalError as e:
         print(f"Error: could not connect to database: {e}", file=sys.stderr)
         sys.exit(1)
