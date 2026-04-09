@@ -8,6 +8,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg import connect
+from psycopg.rows import namedtuple_row
 
 logging.basicConfig(level=logging.DEBUG, format='%(message)s')
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ as the recovery will not run through
 enough WAL to make things consistent.
 """)
 
+    # open a connection to the original database, we'll use this to create a replication slot, and start and stop the backup, and drop the replication slot later.
     try:
         conn = connect("dbname=postgres")
     except psycopg.OperationalError as e:
@@ -74,13 +76,13 @@ enough WAL to make things consistent.
 
         # stop backup, saving return values for later use
         # the return values are lsn, labelfile, spcmapfile
-        with conn.cursor() as cur:
+        with conn.cursor(row_factory=namedtuple_row) as cur:
             logger.info("DB: SELECT * FROM pg_backup_stop(FALSE)")
             cur.execute("SELECT * FROM pg_backup_stop(FALSE)")
             result = cur.fetchone()
-            end_lsn = result[0]
-            labelfile = result[1]
-            spcmapfile = result[2]
+            end_lsn = result.lsn
+            labelfile = result.labelfile
+            spcmapfile = result.spcmapfile
             print(end_lsn)
 
         # create backup_label file
@@ -132,7 +134,7 @@ enough WAL to make things consistent.
             print(f"pg_receivewal failed: {result.stderr}", file=sys.stderr)
             sys.exit(1)
 
-        # rename the WAL file containing the backup stop and SWITCH WAL record, as pg_receivewal would have kept them as ".partial" files.
+        # rename the WAL file containing the backup stop and SWITCH WAL record, as pg_receivewal keeps it as a ".partial" files, even though pg_backup_stop() switches to a new file.
         partial_wal = pg_wal_path / f"{end_walfile}.partial"
         if partial_wal.exists():
             final_wal = pg_wal_path / end_walfile
