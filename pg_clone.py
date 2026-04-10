@@ -5,10 +5,13 @@ import sys
 import shutil
 import subprocess
 from pathlib import Path
+import psycopg
+from psycopg import connect
+from psycopg.rows import namedtuple_row
 
 # to ensure that we are actually connecting to the right database,
 # get socket dir and port from the postmaster.pid file in original_dir
-def get_db_connection_string(data_dir):
+def conn_str_from_postmaster_pid(data_dir):
     postmaster_pid = data_dir / "postmaster.pid"
     if not postmaster_pid.exists():
         raise ValueError(f"No postmaster.pid found in {data_dir}")
@@ -19,12 +22,8 @@ def get_db_connection_string(data_dir):
     socket_dir = lines[4].strip()
     return f"host={socket_dir} port={port} dbname=postgres"
 
-import psycopg
-from psycopg import connect
-from psycopg.rows import namedtuple_row
-
 INCOMPLETE_BACKUP_LABEL = """pg_clone.py is not finished!
-Removing this file and starting PG
+Removing this file and starting PostgreSQL
 will implicitly accept data corruption,
 as the recovery will not run through
 enough WAL to make things consistent.
@@ -63,7 +62,7 @@ def main():
 
     # open a connection to the original database, we'll use this to create a
     # replication slot, and start and stop the backup, and drop the slot later.
-    conn_str = get_db_connection_string(original_dir)
+    conn_str = conn_str_from_postmaster_pid(original_dir)
     try:
         conn = connect(conn_str)
     except psycopg.OperationalError as e:
@@ -80,7 +79,7 @@ def main():
             cur.execute("SELECT pg_create_physical_replication_slot('pg_clone', TRUE)")
             cur.fetchone()
 
-            # start backup
+            # start backup, forcing a checkpoint immediately
             logger.info("DB: SELECT pg_backup_start('pg_clone', TRUE)")
             cur.execute("SELECT pg_backup_start('pg_clone', TRUE)")
             start_lsn = cur.fetchone()[0]
@@ -119,24 +118,16 @@ def main():
             logger.info(f"FILE: write {tablespace_map_path}")
             tablespace_map_path.write_bytes(spcmapfile.encode() if isinstance(spcmapfile, str) else spcmapfile)
 
-        # get the WAL file name matching the backup end LSN, ensuring the latter is properly quoted
+        # advance slot to start of backup (otherwise we get all the WAL produced before pg_backup_start was called)
         with conn.cursor() as cur:
-            logger.info(f"DB: SELECT pg_walfile_name({end_lsn!r})")
-            cur.execute("SELECT pg_walfile_name(%s)", (end_lsn,))
-            stop_walfile = cur.fetchone()[0]
-            logger.info(f"BACKUP STOP WAL FILE: {stop_walfile}")
-
-            # advance slot to start of backup (otherwise we get all the WAL produced before pg_backup_start was called)
             logger.info(f"DB: SELECT pg_replication_slot_advance('pg_clone', {start_lsn!r})")
             cur.execute("SELECT pg_replication_slot_advance('pg_clone', %s)", (start_lsn,))
             cur.fetchone()
 
         # clean out pg_wal so pg_receivewal encounters no conflicts
         pg_wal_path = clone_dir / "pg_wal"
-        if pg_wal_path.exists():
-            logger.info(f"FILE: delete {pg_wal_path}")
-            shutil.rmtree(pg_wal_path)
-        logger.info(f"FILE: mkdir {pg_wal_path}")
+        logger.info(f"FILE: delete and recreate {pg_wal_path}")
+        shutil.rmtree(pg_wal_path)
         pg_wal_path.mkdir()
 
         # pull all the WAL that we need, should end automatically when we reach backup end LSN
@@ -154,14 +145,21 @@ def main():
             capture_output=True,
             text=True
         )
-        logger.info(f"PG_RECEIVEWAL output: {result.stdout}")
+        logger.info(f"PG_RECEIVEWAL output begin:\n{result.stdout}\nPG_RECEIVEWAL output end:")
         if result.returncode != 0:
-            logger.error(f"PG_RECEIVEWAL failed: {result.stderr}")
+            logger.error(f"PG_RECEIVEWAL error begin:\n: {result.stderr}\nPG_RECEIVEWAL error end:")
             sys.exit(1)
 
-        # rename the WAL file containing the backup stop and SWITCH WAL record,
-        # as pg_receivewal keeps it as a ".partial" file, even though
-        # pg_backup_stop() switches to a new file.
+        # get the WAL file name matching the backup end LSN, ensuring the latter is properly quoted
+        with conn.cursor() as cur:
+            logger.info(f"DB: SELECT pg_walfile_name({end_lsn!r})")
+            cur.execute("SELECT pg_walfile_name(%s)", (end_lsn,))
+            stop_walfile = cur.fetchone()[0]
+            logger.info(f"BACKUP STOP WAL FILE: {stop_walfile}")
+
+        # rename the WAL file containing the backup stop LSN,
+        # as pg_receivewal keeps it as a ".partial" file,
+        # even though pg_backup_stop() switches to a new file.
         partial_wal = pg_wal_path / f"{stop_walfile}.partial"
         if partial_wal.exists():
             final_wal = pg_wal_path / stop_walfile
