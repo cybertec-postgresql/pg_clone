@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 import logging
 import os
+import random
+import string
 import sys
 import shutil
 import subprocess
 from pathlib import Path
+
+
+def generate_slot_name():
+    return f"pg_clone_{''.join(random.choices(string.ascii_lowercase + string.digits, k=6))}"
+
+
 import psycopg
 from psycopg import connect
 from psycopg.rows import namedtuple_row
@@ -71,12 +79,14 @@ def main():
 
     conn.autocommit = True
 
+    slot_name = generate_slot_name()
+
     try:
         # create replication slot so that we can later pull all the required WAL
         # (will be cleaned up on error or clean exit by the finally statement below)
         with conn.cursor() as cur:
-            logger.info("DB: SELECT pg_create_physical_replication_slot('pg_clone', TRUE)")
-            cur.execute("SELECT pg_create_physical_replication_slot('pg_clone', TRUE)")
+            logger.info(f"DB: SELECT pg_create_physical_replication_slot('{slot_name}', TRUE)")
+            cur.execute(f"SELECT pg_create_physical_replication_slot('{slot_name}', TRUE)")
             cur.fetchone()
 
             # start backup, forcing a checkpoint immediately
@@ -124,8 +134,8 @@ def main():
 
         # advance slot to start of backup (otherwise we get all the WAL produced before pg_backup_start was called)
         with conn.cursor() as cur:
-            logger.info(f"DB: SELECT pg_replication_slot_advance('pg_clone', {start_lsn!r})")
-            cur.execute("SELECT pg_replication_slot_advance('pg_clone', %s)", (start_lsn,))
+            logger.info(f"DB: SELECT pg_replication_slot_advance('{slot_name}', {start_lsn!r})")
+            cur.execute(f"SELECT pg_replication_slot_advance('{slot_name}', %s)", (start_lsn,))
             cur.fetchone()
 
         # clean out pg_wal so pg_receivewal encounters no conflicts
@@ -142,7 +152,7 @@ def main():
                 "-v",
                 "-d", conn_str,
                 "-D", str(pg_wal_path) + "/",
-                "-S", "pg_clone",
+                "-S", slot_name,
                 "-E", str(end_lsn),
                 "-s", "1"
             ],
@@ -179,8 +189,8 @@ def main():
     finally:
         # drop slot later
         with conn.cursor() as cur:
-            logger.info("DB: SELECT pg_drop_replication_slot('pg_clone')")
-            cur.execute("SELECT pg_drop_replication_slot('pg_clone')")
+            logger.info(f"DB: SELECT pg_drop_replication_slot('{slot_name}')")
+            cur.execute(f"SELECT pg_drop_replication_slot('{slot_name}')")
         conn.close()
 
 
