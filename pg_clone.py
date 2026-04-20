@@ -130,7 +130,13 @@ def main():
         # but it will be safe that way. Recreating the symlinks would result in two database directories
         # linking to the same exact files on disk, leading to corruption.
         logger.info(f"FILE: Copying {original_dir} to {clone_dir}")
-        shutil.copytree(original_dir, clone_dir, symlinks=False, copy_function=shutil.copy2, dirs_exist_ok=True)
+        shutil.copytree(
+            original_dir, clone_dir,
+            symlinks=False,
+            copy_function=shutil.copy2,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("pg_wal", "postmaster.pid", "pg_control")
+        )
 
         # make sure the clone is started in standby mode
         standby_signal = clone_dir / "standby.signal"
@@ -152,6 +158,9 @@ def main():
         logger.info(f"FILE: write {(clone_dir / 'backup_label')}")
         (clone_dir / "backup_label").write_text(labelfile)
 
+        # copy pg_control (was excluded from copytree)
+        shutil.copy2(original_dir / "global" / "pg_control", clone_dir / "global" / "pg_control")
+
         # create tablespace_map file
         tablespace_map_path = clone_dir / "tablespace_map"
         if spcmapfile is not None:
@@ -164,10 +173,9 @@ def main():
             cur.execute(f"SELECT pg_replication_slot_advance('{slot_name}', %s)", (start_lsn,))
             cur.fetchone()
 
-        # clean out pg_wal so pg_receivewal encounters no conflicts
+        # create pg_wal directory (not copied via ignore_patterns)
         pg_wal_path = clone_dir / "pg_wal"
-        logger.info(f"FILE: delete and recreate {pg_wal_path}")
-        shutil.rmtree(pg_wal_path)
+        logger.info(f"FILE: mkdir {pg_wal_path}")
         pg_wal_path.mkdir()
 
         # pull all the WAL that we need, should end automatically when we reach backup end LSN
@@ -205,12 +213,6 @@ def main():
             final_wal = pg_wal_path / stop_walfile
             logger.info(f"FILE: rename {partial_wal} -> {final_wal}")
             partial_wal.rename(final_wal)
-
-        # remove postmaster.pid file that was cloned, we are safe to run on our own now.
-        postmaster_pid = clone_dir / "postmaster.pid"
-        if postmaster_pid.exists():
-            logger.info(f"FILE: delete {postmaster_pid}")
-            postmaster_pid.unlink()
 
     finally:
         # drop slot later
