@@ -30,6 +30,14 @@ def conn_str_from_postmaster_pid(data_dir):
     socket_dir = lines[4].strip()
     return f"host={socket_dir} port={port} dbname=postgres"
 
+
+def get_pg_receivewal_path(data_dir):
+    pg_version_file = data_dir / "PG_VERSION"
+    if not pg_version_file.exists():
+        raise ValueError(f"No PG_VERSION found in {data_dir}")
+    pg_version = pg_version_file.read_text().strip()
+    return f"/usr/pgsql-{pg_version}/bin/pg_receivewal"
+
 INCOMPLETE_BACKUP_LABEL = """pg_clone.py is not finished!
 Removing this file and starting PostgreSQL
 will implicitly accept data corruption,
@@ -48,6 +56,8 @@ def main():
 
     original_dir = Path(sys.argv[1])
     clone_dir = Path(sys.argv[2])
+
+    pg_receivewal_path = get_pg_receivewal_path(original_dir)
 
     if clone_dir.exists() and any(clone_dir.iterdir()):
         logger.error(f"Error: clone directory {clone_dir} already exists and is not empty")
@@ -148,7 +158,7 @@ def main():
         logger.info(f"PG_RECEIVEWAL: launch pg_receivewal to stream WAL to {pg_wal_path}")
         result = subprocess.run(
             [
-                "/usr/pgsql-18/bin/pg_receivewal",
+                pg_receivewal_path,
                 "-v",
                 "-d", conn_str,
                 "-D", str(pg_wal_path) + "/",
