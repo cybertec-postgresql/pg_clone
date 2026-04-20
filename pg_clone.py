@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import logging
 import os
 import random
@@ -58,12 +59,19 @@ logger = logging.getLogger(__name__)
 
 
 def main():
-    if len(sys.argv) != 3:
-        logger.error(f"Usage: {sys.argv[0]} ORIGINAL_DIR CLONE_DIR")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description="Clone a PostgreSQL data directory")
+    parser.add_argument("original_dir", help="Path to the original PostgreSQL data directory")
+    parser.add_argument("clone_dir", help="Path for the cloned database")
+    parser.add_argument(
+        "--start-fast",
+        action="store_true",
+        default=False,
+        help="Force immediate checkpoint when starting backup"
+    )
+    args = parser.parse_args()
 
-    original_dir = Path(sys.argv[1])
-    clone_dir = Path(sys.argv[2])
+    original_dir = Path(args.original_dir)
+    clone_dir = Path(args.clone_dir)
 
     pg_receivewal_path = get_pg_receivewal_path(original_dir)
 
@@ -115,9 +123,9 @@ def main():
             cur.execute(f"SELECT pg_create_physical_replication_slot('{slot_name}', TRUE)")
             cur.fetchone()
 
-            # start backup, forcing a checkpoint immediately
-            logger.info("DB: SELECT pg_backup_start('pg_clone', TRUE)")
-            cur.execute("SELECT pg_backup_start('pg_clone', TRUE)")
+            # start backup
+            logger.info(f"DB: SELECT pg_backup_start('pg_clone', {args.start_fast})")
+            cur.execute("SELECT pg_backup_start('pg_clone', %s)", (args.start_fast,))
             start_lsn = cur.fetchone()[0]
             logger.info(f"BACKUP START LSN: {start_lsn}")
 
