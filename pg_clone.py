@@ -78,6 +78,14 @@ def main():
         logger.error(f"Error: {original_dir} and {clone_dir} must be on the same filesystem")
         sys.exit(1)
 
+    # check for tablespaces (symlinks in pg_tblspc/ subdirectory)
+    pg_tblspc_dir = original_dir / "pg_tblspc"
+    if pg_tblspc_dir.exists():
+        for entry in pg_tblspc_dir.iterdir():
+            if entry.is_symlink():
+                logger.error(f"Error: symlink found in {pg_tblspc_dir}, indicating tablespace usage. Tablespaces are not supported.")
+                sys.exit(1)
+
     # create directory for clone
     logger.info(f"Creating clone directory: {clone_dir}")
     os.makedirs(clone_dir, exist_ok=True)

@@ -1,0 +1,2 @@
+- figure out if there is a way to handle tablespaces
+- add ignore function to copytree to skip pg_wal, pg_control, and postmaster.pid? use https://docs.python.org/3/library/shutil.html#shutil.ignore_patterns
