@@ -31,12 +31,20 @@ def conn_str_from_postmaster_pid(data_dir):
     return f"host={socket_dir} port={port} dbname=postgres"
 
 
+def get_pg_bin_dir(data_dir):
+    postmaster_opts = data_dir / "postmaster.opts"
+    if not postmaster_opts.exists():
+        raise ValueError(f"No postmaster.opts found in {data_dir}")
+    lines = postmaster_opts.read_text().strip().splitlines()
+    if not lines:
+        raise ValueError(f"Invalid postmaster.opts in {data_dir}")
+    postgres_path = lines[0].split()[0]
+    return str(Path(postgres_path).parent)
+
+
 def get_pg_receivewal_path(data_dir):
-    pg_version_file = data_dir / "PG_VERSION"
-    if not pg_version_file.exists():
-        raise ValueError(f"No PG_VERSION found in {data_dir}")
-    pg_version = pg_version_file.read_text().strip()
-    return f"/usr/pgsql-{pg_version}/bin/pg_receivewal"
+    bin_dir = get_pg_bin_dir(data_dir)
+    return str(Path(bin_dir) / "pg_receivewal")
 
 INCOMPLETE_BACKUP_LABEL = """pg_clone.py is not finished!
 Removing this file and starting PostgreSQL

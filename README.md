@@ -26,6 +26,7 @@ pg_ctl -D /var/lib/pgsql/18/clone -o "-p 5433" start
 - Python 3.10+
 - psycopg 3
 - reflink-capable filesystem (e.g., btrfs, XFS with reflink, or COW filesystems)
+- The `pg_receivewal` binary must be in the same directory as the `postgres` binary
 
 ## How it works
 
