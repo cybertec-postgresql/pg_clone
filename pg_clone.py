@@ -143,7 +143,7 @@ def main():
             symlinks=False,
             copy_function=shutil.copy2,
             dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns("pg_wal", "postmaster.pid", "pg_control")
+            ignore=shutil.ignore_patterns("pg_wal", "postmaster.pid", "postmaster.opts", "pg_control")
         )
 
         # make sure the clone is started in standby mode

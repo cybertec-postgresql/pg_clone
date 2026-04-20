@@ -1,6 +1,6 @@
 # pg_clone
 
-Clone a PostgreSQL data directory using physical streaming backup.
+Clone a PostgreSQL data directory locally using reflink copies.
 
 ## Usage
 
@@ -23,9 +23,9 @@ pg_ctl -D /var/lib/pgsql/18/clone -o "-p 5433" start
 ## Requirements
 
 - PostgreSQL 15+ (uses `pg_backup_start`/`pg_backup_stop` API)
-- Python 3.10+
+- Python 3.14+
 - psycopg 3
-- reflink-capable filesystem (e.g., btrfs, XFS with reflink, or COW filesystems)
+- reflink-capable filesystem (e.g., btrfs, XFS)
 - The `pg_receivewal` binary must be in the same directory as the `postgres` binary
 
 ## How it works
@@ -33,7 +33,7 @@ pg_ctl -D /var/lib/pgsql/18/clone -o "-p 5433" start
 1. Connect to the source PostgreSQL instance using the socket from `postmaster.pid`
 2. Create a physical replication slot with a unique random name (`pg_clone_xxxxxx`)
 3. Start a backup with `pg_backup_start()`
-4. Copy the data directory (using reflink if available)
+4. Copy the data directory (using reflinks)
 5. Stop the backup with `pg_backup_stop()`
 6. Advance the replication slot to the backup start LSN
 7. Stream the required WAL files using `pg_receivewal`
