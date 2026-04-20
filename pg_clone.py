@@ -89,8 +89,12 @@ def main():
         # NOTE: shutil.copytree in Python 3.14+ will use optimizations like copy_file_range(2) for
         # local file copies when copy_function=shutil.copy2 is used.
         # See https://docs.python.org/3/library/shutil.html#platform-dependent-efficient-copy-operations
+        # We will not recreate symlinks, but instead copy the symlinked files directly.
+        # This will most likely not be blazing fast, e.g. if you have whole tablespaces symlinked,
+        # but it will be safe that way. Recreating the symlinks would result in two database directories
+        # linking to the same exact files on disk, leading to corruption.
         logger.info(f"FILE: Copying {original_dir} to {clone_dir}")
-        shutil.copytree(original_dir, clone_dir, copy_function=shutil.copy2, dirs_exist_ok=True)
+        shutil.copytree(original_dir, clone_dir, symlinks=False, copy_function=shutil.copy2, dirs_exist_ok=True)
 
         # make sure the clone is started in standby mode
         standby_signal = clone_dir / "standby.signal"
