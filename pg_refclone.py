@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def generate_slot_name():
-    return f"pg_clone_{''.join(random.choices(string.ascii_lowercase + string.digits, k=6))}"
+    return f"pg_refclone_{''.join(random.choices(string.ascii_lowercase + string.digits, k=6))}"
 
 
 import psycopg
@@ -47,7 +47,7 @@ def get_pg_receivewal_path(data_dir):
     bin_dir = get_pg_bin_dir(data_dir)
     return str(Path(bin_dir) / "pg_receivewal")
 
-INCOMPLETE_BACKUP_LABEL = """pg_clone.py is not finished!
+INCOMPLETE_BACKUP_LABEL = """pg_refclone.py is not finished!
 Removing this file and starting PostgreSQL
 will implicitly accept data corruption,
 as the recovery will not run through
@@ -124,8 +124,8 @@ def main():
             cur.fetchone()
 
             # start backup
-            logger.info(f"DB: SELECT pg_backup_start('pg_clone', {args.start_fast})")
-            cur.execute("SELECT pg_backup_start('pg_clone', %s)", (args.start_fast,))
+            logger.info(f"DB: SELECT pg_backup_start('pg_refclone', {args.start_fast})")
+            cur.execute("SELECT pg_backup_start('pg_refclone', %s)", (args.start_fast,))
             start_lsn = cur.fetchone()[0]
             logger.info(f"BACKUP START LSN: {start_lsn}")
 

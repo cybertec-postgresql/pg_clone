@@ -9,7 +9,7 @@ mkdir ${CLONE_DIR}
 
 # make sure data directory cannot be started before we finish properly
 cat <<EOT >> ${CLONE_DIR}/backup_label
-pg_clone.sh is not finished!
+pg_refclone.sh is not finished!
 Removing this file and starting PG
 will implicitly accept data corruption,
 as the recovery will not run through
@@ -21,19 +21,19 @@ coproc PSQL { psql -qtAX ; }
 if [ $? -ne 0 ]; then exit 1; fi
 
 # create replication slot so that we can later pull all the required WAL
-echo "SELECT pg_create_physical_replication_slot('pg_clone', TRUE);" >&${PSQL[1]}
+echo "SELECT pg_create_physical_replication_slot('pg_refclone', TRUE);" >&${PSQL[1]}
 if [ $? -ne 0 ]; then exit 1; fi
 read -u ${PSQL[0]}
 
 # drop slot later
 clean_up () {
-    echo "SELECT pg_drop_replication_slot('pg_clone');" >&${PSQL[1]}
+    echo "SELECT pg_drop_replication_slot('pg_refclone');" >&${PSQL[1]}
     echo '\q' >&${PSQL[1]}
 }
 trap clean_up EXIT
 
 # start backup
-echo "SELECT pg_backup_start('pg_clone', TRUE);" >&${PSQL[1]}
+echo "SELECT pg_backup_start('pg_refclone', TRUE);" >&${PSQL[1]}
 if [ $? -ne 0 ]; then exit 1; fi
 read -u ${PSQL[0]} START_LSN
 
@@ -69,7 +69,7 @@ read -u ${PSQL[0]} END_WALFILE
 echo $END_WALFILE
 
 # advance slot to start of backup (otherwise we get all the WAL produced before pg_backup_start was called)
-echo "SELECT pg_replication_slot_advance('pg_clone', '$START_LSN');" >&${PSQL[1]}
+echo "SELECT pg_replication_slot_advance('pg_refclone', '$START_LSN');" >&${PSQL[1]}
 if [ $? -ne 0 ]; then exit 1; fi
 read -u ${PSQL[0]}
 
@@ -77,7 +77,7 @@ read -u ${PSQL[0]}
 rm -rf ${CLONE_DIR}/pg_wal
 mkdir ${CLONE_DIR}/pg_wal
 # pull all the WAL that we need, should end automatically when we reach backup end LSN
-/usr/pgsql-18/bin/pg_receivewal -v -D ${CLONE_DIR}/pg_wal/ -S pg_clone -E $END_LSN -s 1
+/usr/pgsql-18/bin/pg_receivewal -v -D ${CLONE_DIR}/pg_wal/ -S pg_refclone -E $END_LSN -s 1
 
 # rename the WAL file containing the backup stop and SWITCH WAL record, as pg_receivewal would have kept them as ".partial" files.
 mv ${CLONE_DIR}/pg_wal/${END_WALFILE}.partial ${CLONE_DIR}/pg_wal/${END_WALFILE}

@@ -1,17 +1,17 @@
-# pg_clone
+# pg_refclone
 
 Clone a PostgreSQL data directory locally using reflink copies.
 
 ## Usage
 
 ```bash
-python3 pg_clone.py ORIGINAL_DIR CLONE_DIR
+python3 pg_refclone.py ORIGINAL_DIR CLONE_DIR
 ```
 
 Example:
 
 ```bash
-python3 pg_clone.py /var/lib/pgsql/18/data /var/lib/pgsql/18/clone
+python3 pg_refclone.py /var/lib/pgsql/18/data /var/lib/pgsql/18/clone
 ```
 
 Then start the clone as a standby:
@@ -31,7 +31,7 @@ pg_ctl -D /var/lib/pgsql/18/clone -o "-p 5433" start
 ## How it works
 
 1. Connect to the source PostgreSQL instance using the socket from `postmaster.pid`
-2. Create a physical replication slot with a unique random name (`pg_clone_xxxxxx`)
+2. Create a physical replication slot with a unique random name (`pg_refclone_xxxxxx`)
 3. Start a backup with `pg_backup_start()`
 4. Copy the data directory (using reflinks)
 5. Stop the backup with `pg_backup_stop()`
